@@ -28,22 +28,23 @@ OctoFit Tracker is a three-tier application for a school fitness program. The st
 
 ## Implementation decisions
 
-Record your plan here before editing code.
+Implementation decisions:
 
-- Presentation tier decision:
-- Logic tier decision:
-- Data tier decision:
-- Activity tracking approach:
-- Team management approach:
-- Leaderboard approach:
-- Workout suggestions approach:
+- Presentation tier decision: Use one typed, reusable capability view with the shared API client; each route supplies its endpoint, empty-state text, and item renderer. Keep loading, empty, and error states accessible.
+- Logic tier decision: Keep request validation and domain behavior in explicit service functions; translate invalid input, malformed IDs, and missing records into deliberate 4xx responses.
+- Data tier decision: Enforce required fields and sensible numeric constraints in Mongoose schemas. Keep the existing additive, idempotent seed strategy and preserve unrelated records.
+- Activity tracking approach: Validate input and existing user/team references, save the activity with points derived from minutes and a server-generated occurrence time.
+- Team management approach: Require a non-empty name and mascot, validate supplied member IDs and records, and return the saved team with its member references.
+- Leaderboard approach: Sum activity points per team, include teams with no activity at zero, and assign deterministic 1-based ranks.
+- Workout suggestions approach: Find the user by email, prefer workouts matching their fitness goal, then recent activity pattern; include a human-readable reason and return 404 for an unknown user.
 
 ## Test plan
 
-Record the commands you run and what each failure means.
+Run the focused data and API contracts before the frontend contract, then build each application. Data failures indicate invalid or incomplete persistence rules; API failures indicate incorrect validation or business behavior; frontend failures indicate broken rendering or UI states; build failures indicate type or bundling errors.
 
 - Data-tier command: `npm run test:data --prefix octofit-tracker/backend`
 - API command: `npm run test:api --prefix octofit-tracker/backend`
 - Frontend command: `npm test --prefix octofit-tracker/frontend`
 - Backend build command: `npm run build --prefix octofit-tracker/backend`
 - Frontend build command: `npm run build --prefix octofit-tracker/frontend`
+- Latest verification: all listed commands passed (data: 5 tests, API: 4 tests, frontend: 15 tests; both builds succeeded).
