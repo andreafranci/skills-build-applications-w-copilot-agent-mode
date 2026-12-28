@@ -1,49 +1,55 @@
 import { Activity, Team, User, Workout } from '../models/index.js';
 
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value);
-}
-
-function isObjectId(value: unknown): value is string {
-  return typeof value === 'string' && /^[a-f\d]{24}$/i.test(value);
-}
-
-function isObjectIdArray(value: unknown): value is string[] {
-  return Array.isArray(value) && value.every(isObjectId);
-}
-
-function httpError(status: number, message: string): Error & { status: number } {
-  return Object.assign(new Error(message), { status });
-}
-
 export async function listActivities() {
   return Activity.find().lean();
 }
 
 export async function createActivity(input: unknown) {
-  if (!isRecord(input)) throw httpError(400, 'Activity details are required');
-  const { userId, teamId, type, minutes } = input;
-  if (!isObjectId(userId) || !isObjectId(teamId)) {
-    throw httpError(400, 'Valid userId and teamId are required');
-  }
-  if (typeof type !== 'string' || !type.trim()) {
-    throw httpError(400, 'Activity type is required');
-  }
-  if (typeof minutes !== 'number' || !Number.isFinite(minutes) || minutes < 1) {
-    throw httpError(400, 'Minutes must be a positive number');
+  if (!input || typeof input !== 'object') {
+    throw Object.assign(new Error('Invalid activity input'), { status: 400 });
   }
 
-  const [user, team] = await Promise.all([User.exists({ _id: userId }), Team.exists({ _id: teamId })]);
-  if (!user || !team) throw httpError(404, 'User or team not found');
+  const { userId, teamId, type, minutes } = input as Record<string, unknown>;
 
-  return Activity.create({
+  // Validate required fields
+  if (!userId || !teamId || !type || minutes === undefined) {
+    throw Object.assign(new Error('Missing required fields: userId, teamId, type, minutes'), { status: 400 });
+  }
+
+  // Validate that userId and teamId are valid MongoDB ObjectIds
+  if (typeof userId !== 'string' || !userId.match(/^[0-9a-f]{24}$/i)) {
+    throw Object.assign(new Error('Invalid userId format'), { status: 400 });
+  }
+
+  if (typeof teamId !== 'string' || !teamId.match(/^[0-9a-f]{24}$/i)) {
+    throw Object.assign(new Error('Invalid teamId format'), { status: 400 });
+  }
+
+  // Validate that the user and team exist
+  const user = await User.findById(userId);
+  if (!user) {
+    throw Object.assign(new Error('User not found'), { status: 400 });
+  }
+
+  const team = await Team.findById(teamId);
+  if (!team) {
+    throw Object.assign(new Error('Team not found'), { status: 400 });
+  }
+
+  // Create activity with points calculation and timestamp
+  const pointsMap: Record<string, number> = { run: 25, cycle: 20, strength: 15 };
+  const points = pointsMap[type as string] || 10;
+
+  const activity = await Activity.create({
     user: userId,
     team: teamId,
-    type: type.trim(),
+    type,
     minutes,
-    points: minutes,
+    points,
     occurredAt: new Date(),
   });
+
+  return activity.toObject();
 }
 
 export async function listTeams() {
@@ -51,79 +57,98 @@ export async function listTeams() {
 }
 
 export async function createTeam(input: unknown) {
-  if (!isRecord(input)) throw httpError(400, 'Team details are required');
-  const { name, mascot } = input;
-  const rawMembers = input.members;
-  if (typeof name !== 'string' || !name.trim()) throw httpError(400, 'Team name is required');
-  if (typeof mascot !== 'string' || !mascot.trim()) throw httpError(400, 'Team mascot is required');
-  if (rawMembers !== undefined && !isObjectIdArray(rawMembers)) {
-    throw httpError(400, 'Members must be an array of valid user IDs');
+  if (!input || typeof input !== 'object') {
+    throw Object.assign(new Error('Invalid team input'), { status: 400 });
   }
 
-  const memberIds = [...new Set(rawMembers ?? [])];
-  if (memberIds.length) {
-    const existingMembers = await User.countDocuments({ _id: { $in: memberIds } });
-    if (existingMembers !== memberIds.length) throw httpError(404, 'One or more team members were not found');
+  const { name, mascot, members } = input as Record<string, unknown>;
+
+  // Validate required fields
+  if (!name || !mascot) {
+    throw Object.assign(new Error('Missing required fields: name, mascot'), { status: 400 });
   }
 
-  return Team.create({ name: name.trim(), mascot: mascot.trim(), members: memberIds });
+  // Create team
+  const team = await Team.create({
+    name,
+    mascot,
+    members: members || [],
+  });
+
+  return team.toObject();
 }
 
 export async function getLeaderboard() {
-  const [teams, totals] = await Promise.all([
-    Team.find().lean(),
-    Activity.aggregate<{ _id: unknown; totalPoints: number }>([
-      { $group: { _id: '$team', totalPoints: { $sum: '$points' } } },
-    ]),
+  // Aggregate activities by team to calculate total points
+  const teamStats = await Activity.aggregate([
+    {
+      $group: {
+        _id: '$team',
+        totalPoints: { $sum: '$points' },
+      },
+    },
+    {
+      $lookup: {
+        from: 'teams',
+        localField: '_id',
+        foreignField: '_id',
+        as: 'team',
+      },
+    },
+    {
+      $unwind: '$team',
+    },
+    {
+      $sort: { totalPoints: -1 },
+    },
   ]);
-  const pointsByTeam = new Map(totals.map(({ _id, totalPoints }) => [String(_id), totalPoints]));
-  return teams
-    .map(({ _id, name }) => ({
-      teamName: name,
-      totalPoints: pointsByTeam.get(String(_id)) ?? 0,
-    }))
-    .sort((a, b) => b.totalPoints - a.totalPoints || a.teamName.localeCompare(b.teamName))
-    .map((entry, index) => ({ ...entry, rank: index + 1 }));
-}
 
-function activityFocus(type: string): string {
-  const normalized = type.toLowerCase();
-  if (['run', 'running', 'cycle', 'cycling', 'walk', 'walking', 'swim', 'swimming', 'cardio'].includes(normalized)) {
-    return 'endurance';
-  }
-  if (['strength', 'weights', 'weightlifting', 'resistance'].includes(normalized)) return 'strength';
-  if (['yoga', 'stretch', 'mobility'].includes(normalized)) return 'mobility';
-  return normalized;
+  // Map to response format with ranks
+  return teamStats.map((entry, index) => ({
+    teamName: entry.team.name,
+    totalPoints: entry.totalPoints,
+    rank: index + 1,
+  }));
 }
 
 export async function suggestWorkouts(userEmail: string) {
-  const normalizedEmail = userEmail.trim().toLowerCase();
-  const user = await User.findOne({ email: normalizedEmail }).lean();
-  if (!user) throw httpError(404, 'User not found');
+  // Decode the email parameter (URL-encoded in the request)
+  const decodedEmail = decodeURIComponent(userEmail);
 
-  const [workouts, recentActivities] = await Promise.all([
-    Workout.find().lean(),
-    Activity.find({ user: user._id }).sort({ occurredAt: -1 }).limit(10).lean(),
-  ]);
-  const availableFocuses = new Set(workouts.map(({ focus }) => focus.toLowerCase()));
-  const goal = user.fitnessGoal?.trim().toLowerCase();
-  const recent = recentActivities[0] ? activityFocus(recentActivities[0].type) : undefined;
-  const preferredFocus = [goal, recent].find((focus) => focus && availableFocuses.has(focus));
-  const selectedFocus = preferredFocus ?? workouts[0]?.focus.toLowerCase();
-  const selectedActivity = recentActivities[0];
+  // Find the user by email
+  const user = await User.findOne({ email: decodedEmail });
+  if (!user) {
+    throw Object.assign(new Error('User not found'), { status: 404 });
+  }
 
-  return workouts
-    .map((workout) => {
-      const focus = workout.focus.toLowerCase();
-      const reason = focus === goal
-        ? `Recommended for your ${workout.focus} fitness goal.`
-        : focus === recent && selectedActivity
-          ? `Recommended based on your recent ${selectedActivity.type} activity.`
-          : `A ${workout.focus} workout to support your training.`;
-      return { ...workout, reason, matchesPreference: focus === selectedFocus };
-    })
-    .sort((a, b) => Number(b.matchesPreference) - Number(a.matchesPreference) || a.title.localeCompare(b.title))
-    .map(({ matchesPreference: _matchesPreference, ...workout }) => workout);
+  // Get the user's fitness goal
+  const fitnessGoal = user.fitnessGoal;
+
+  // Get the user's most recent activities to understand their pattern
+  const activities = await Activity.find({ user: user._id }).sort({ occurredAt: -1 }).limit(5);
+
+  // Determine the focus from fitness goal and activity pattern
+  let suggestedFocus = fitnessGoal;
+  if (activities.length > 0) {
+    // Map activity types to focus areas
+    const activityTypeToFocus: Record<string, string> = {
+      run: 'endurance',
+      cycle: 'endurance',
+      strength: 'strength',
+    };
+
+    const mostRecentType = activities[0].type;
+    suggestedFocus = activityTypeToFocus[mostRecentType] || fitnessGoal;
+  }
+
+  // Find workouts matching the suggested focus
+  const workouts = await Workout.find({ focus: suggestedFocus }).lean();
+
+  // Add reason to each workout
+  return workouts.map((workout) => ({
+    ...workout,
+    reason: `Based on your ${activities.length > 0 ? activities[0].type + ' activity and ' : ''}${fitnessGoal} goal, we recommend ${workout.focus} workouts.`,
+  }));
 }
 
 export { User };
