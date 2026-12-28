@@ -28,13 +28,13 @@ OctoFit Tracker is a three-tier application for a school fitness program. The st
 
 ## Implementation decisions
 
-- **Presentation:** Use one typed, reusable capability view and the shared API client. Each route supplies its endpoint, response key, empty-state text, and item renderer. Announce loading with a status and failures with an alert. The workout view currently requests suggestions for the seeded `mona@example.com` user.
-- **Logic:** Keep validation and domain behavior in service functions. Routes return named JSON collections or created records; malformed input produces `400`, missing referenced records produce `404`, and unexpected errors reach the API error handler.
-- **Data:** Enforce required fields and numeric constraints in Mongoose schemas. Seed demo records additively and idempotently, preserving unrelated records and maintaining demo user/team membership.
-- **Activity tracking:** Require existing user and team IDs, a non-empty type, and finite minutes of at least one. Save one point per minute and a server-generated occurrence time.
-- **Team management:** Require a non-empty name and mascot. Accept an optional array of existing member IDs, remove duplicates, and return the saved team with its member references.
-- **Leaderboard:** Sum activity points per team, include teams with no activity at zero, sort ties by team name, and assign sequential 1-based ranks.
-- **Workout suggestions:** Look up the normalized email, then prefer an available focus matching the user's goal or most recent activity, in that order. Otherwise use the first available focus. Include a human-readable reason and return `404` for an unknown user.
+- Presentation tier decision: Use one typed, reusable capability view and the shared API client. Each route supplies its endpoint, response key, empty-state text, and item renderer. Announce loading with a status and failures with an alert. The workout view currently requests suggestions for the seeded `mona@example.com` user.
+- Logic tier decision: Keep validation and domain behavior in service functions. Routes return named JSON collections or created records; malformed input produces `400`, missing referenced records produce `404`, and unexpected errors reach the API error handler.
+- Data tier decision: Enforce required fields and numeric constraints in Mongoose schemas. Seed demo records additively and idempotently, preserving unrelated records and maintaining demo user/team membership.
+- Activity tracking approach: Require existing user and team IDs, a non-empty type, and finite minutes of at least one. Save one point per minute and a server-generated occurrence time.
+- Team management approach: Require a non-empty name and mascot. Accept an optional array of existing member IDs, remove duplicates, and return the saved team with its member references.
+- Leaderboard approach: Sum activity points per team, include teams with no activity at zero, sort ties by team name, and assign sequential 1-based ranks.
+- Workout suggestions approach: Look up the normalized email, then prefer an available focus matching the user's goal or most recent activity, in that order. Otherwise use the first available focus. Include a human-readable reason and return `404` for an unknown user.
 - **Authentication:** Do not add authentication in this exercise; leave it as a follow-up challenge.
 
 ## Test plan
