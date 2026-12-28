@@ -28,23 +28,26 @@ OctoFit Tracker is a three-tier application for a school fitness program. The st
 
 ## Implementation decisions
 
-Implementation decisions:
-
-- Presentation tier decision: Use one typed, reusable capability view with the shared API client; each route supplies its endpoint, empty-state text, and item renderer. Keep loading, empty, and error states accessible.
-- Logic tier decision: Keep request validation and domain behavior in explicit service functions; translate invalid input, malformed IDs, and missing records into deliberate 4xx responses.
-- Data tier decision: Enforce required fields and sensible numeric constraints in Mongoose schemas. Keep the existing additive, idempotent seed strategy and preserve unrelated records.
-- Activity tracking approach: Validate input and existing user/team references, save the activity with points derived from minutes and a server-generated occurrence time.
-- Team management approach: Require a non-empty name and mascot, validate supplied member IDs and records, and return the saved team with its member references.
-- Leaderboard approach: Sum activity points per team, include teams with no activity at zero, and assign deterministic 1-based ranks.
-- Workout suggestions approach: Find the user by email, prefer workouts matching their fitness goal, then recent activity pattern; include a human-readable reason and return 404 for an unknown user.
+- **Presentation:** Use one typed, reusable capability view and the shared API client. Each route supplies its endpoint, response key, empty-state text, and item renderer. Announce loading with a status and failures with an alert. The workout view currently requests suggestions for the seeded `mona@example.com` user.
+- **Logic:** Keep validation and domain behavior in service functions. Routes return named JSON collections or created records; malformed input produces `400`, missing referenced records produce `404`, and unexpected errors reach the API error handler.
+- **Data:** Enforce required fields and numeric constraints in Mongoose schemas. Seed demo records additively and idempotently, preserving unrelated records and maintaining demo user/team membership.
+- **Activity tracking:** Require existing user and team IDs, a non-empty type, and finite minutes of at least one. Save one point per minute and a server-generated occurrence time.
+- **Team management:** Require a non-empty name and mascot. Accept an optional array of existing member IDs, remove duplicates, and return the saved team with its member references.
+- **Leaderboard:** Sum activity points per team, include teams with no activity at zero, sort ties by team name, and assign sequential 1-based ranks.
+- **Workout suggestions:** Look up the normalized email, then prefer an available focus matching the user's goal or most recent activity, in that order. Otherwise use the first available focus. Include a human-readable reason and return `404` for an unknown user.
+- **Authentication:** Do not add authentication in this exercise; leave it as a follow-up challenge.
 
 ## Test plan
 
-Run the focused data and API contracts before the frontend contract, then build each application. Data failures indicate invalid or incomplete persistence rules; API failures indicate incorrect validation or business behavior; frontend failures indicate broken rendering or UI states; build failures indicate type or bundling errors.
+Work from data to logic to presentation, making small changes and rerunning the relevant contract before proceeding. Run both builds last.
 
-- Data-tier command: `npm run test:data --prefix octofit-tracker/backend`
-- API command: `npm run test:api --prefix octofit-tracker/backend`
-- Frontend command: `npm test --prefix octofit-tracker/frontend`
-- Backend build command: `npm run build --prefix octofit-tracker/backend`
-- Frontend build command: `npm run build --prefix octofit-tracker/frontend`
-- Latest verification: all listed commands passed (data: 5 tests, API: 4 tests, frontend: 15 tests; both builds succeeded).
+| Order | Command | Existing coverage |
+| --- | --- | --- |
+| 1. Data | `npm run test:data --prefix octofit-tracker/backend` | Required model fields, team members, and repeatable seed data that preserves unrelated records. |
+| 2. API | `npm run test:api --prefix octofit-tracker/backend` | Activity creation/listing and invalid IDs, team creation/listing, leaderboard totals and ordering, and user-specific suggestions including an unknown user. |
+| 3. Presentation | `npm test --prefix octofit-tracker/frontend` | Capability rendering and workout request, plus loading, empty, and error states for each route. Requests are mocked. |
+| 4. Builds | `npm run build --prefix octofit-tracker/backend` and `npm run build --prefix octofit-tracker/frontend` | Backend type checking; frontend type checking and Vite bundling. |
+
+The backend tests use isolated in-memory MongoDB instances; they do not require or modify the application database. The frontend tests mock API responses, so they do not verify the live browser-to-API proxy or database integration. Add focused tests for any behavior changed beyond these existing checks.
+
+Latest verification: all listed commands passed (data: 5 tests, API: 4 tests, frontend: 15 tests; both builds succeeded).
