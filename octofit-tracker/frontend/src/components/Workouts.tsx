@@ -1,6 +1,11 @@
+import { getJson } from '../api/client.js';
 import { CapabilityCard } from './CapabilityCard.js';
 
 type WorkoutSuggestion = { title: string; focus: string; minutes: number; difficulty: string; reason: string };
+
+export async function loadWorkouts() {
+  return getJson<unknown>('/api/workouts/suggestions/mona@example.com');
+}
 
 export default function Workouts() {
   return (

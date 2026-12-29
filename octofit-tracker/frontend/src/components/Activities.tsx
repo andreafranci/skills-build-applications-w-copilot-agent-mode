@@ -1,6 +1,11 @@
+import { getJson } from '../api/client.js';
 import { CapabilityCard } from './CapabilityCard.js';
 
 type Activity = { type: string; minutes: number; points: number; occurredAt?: string };
+
+export async function loadActivities() {
+  return getJson<unknown>('/api/activities');
+}
 
 export default function Activities() {
   return (

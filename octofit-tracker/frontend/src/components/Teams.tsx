@@ -1,6 +1,11 @@
+import { getJson } from '../api/client.js';
 import { CapabilityCard } from './CapabilityCard.js';
 
 type Team = { name: string; mascot: string; members: string[] };
+
+export async function loadTeams() {
+  return getJson<unknown>('/api/teams');
+}
 
 export default function Teams() {
   return (
